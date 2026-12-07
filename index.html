@@ -51,7 +51,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ice);outline-of
 .exg .cd .tg{font-size:10px;font-weight:900;line-height:1.2;color:#b35c00}
 .exg .cd .tg.ok{color:#6d5a5b}
 .exg .cd .sep{border-top-color:#e6dcda}
-.exr{margin-top:10px;font-size:15px;font-weight:700}
+.exr{margin-top:10px;font-size:18px;font-weight:900}
 .exr.ng{color:#ffd38a}
 .warn{margin-top:12px;background:rgba(0,0,0,.25);border-radius:8px;padding:8px 12px;font-size:14px}
 </style>
@@ -356,7 +356,7 @@ function drawEx(){
     const tag=bad.has(i)?`<span class="tg">被り</span>`:cnt[i]>1?`<span class="tg ok">上下で別名</span>`:r.twin?`<span class="tp">ツイン</span>`:"";
     return `<div class="cd${r.twin?" twin":""}${bad.has(i)?" dup":""}"><span class="nm">${esc(parts[0]||"(名前なし)")}</span>${r.twin?`<span class="sep"></span><span class="nm">${esc(parts.slice(1).join("/"))}</span>`:""}<span class="ft">${tag}</span></div>`}).join("");
   const er=$("exr");er.classList.toggle("ng",bad.size>0);
-  er.textContent=bad.size?`この4枚では「${[...bad].map(i=>rows[i].name||"名前なし").join("」「")}」が被るので失敗です。`:"この4枚ならすべて異なる名前なので成功です。";
+  er.textContent=bad.size?"失敗":"成功";
 }
 $("exb").addEventListener("click",drawEx);
 function update(){
