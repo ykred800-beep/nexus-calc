@@ -378,7 +378,7 @@ $("clear").addEventListener("click",()=>{rows=[];renderRows();update()});
 renderRows();update();
 
 /* ---- デッキシート読み込み(ブラウザ内の文字認識) ---- */
-let tw=null;
+let twP=null,pdfP=null;
 const stat=(t,err)=>{const s=$("imstat");s.textContent=t;s.classList.toggle("err",!!err)};
 const here=p=>new URL(p,document.baseURI).href;
 const loadScript=src=>new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("load"));document.head.appendChild(s)});
@@ -388,8 +388,7 @@ const L={W:1654,H:2339,y0:355,y1:1928,cols:[[75,822],[886,1634]]};
 async function fileToCanvas(f){
   const cv=document.createElement("canvas"),cx=cv.getContext("2d",{willReadFrequently:true});
   if(f.type==="application/pdf"||/\.pdf$/i.test(f.name)){
-    const V="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
-    if(!window.pdfjsLib){await loadScript(V+"pdf.min.js");await loadScript(V+"pdf.worker.min.js")}
+    await loadPdf();
     const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
     const p=await pdf.getPage(1),v0=p.getViewport({scale:1}),v=p.getViewport({scale:L.W/v0.width});
     cv.width=Math.round(v.width);cv.height=Math.round(v.height);
@@ -420,17 +419,44 @@ function cells(src){
         for(let i=0;i<p.length;i+=4){const v=p[i]*.3+p[i+1]*.59+p[i+2]*.11<150?0:255;p[i]=p[i+1]=p[i+2]=v}
         kx.putImageData(im,0,0)}
       return k};
-    out.push([mk(1.5,false),mk(1,true)]);
+    // 同じカードの欄を見分けるための縮小画像(192×16)
+    const g=document.createElement("canvas");g.width=192;g.height=16;
+    const gx=g.getContext("2d",{willReadFrequently:true});gx.fillStyle="#fff";gx.fillRect(0,0,192,16);
+    gx.drawImage(src,left+x0,top+y0,bw,bh,0,0,192,16);
+    const gd=gx.getImageData(0,0,192,16).data,sig=new Uint8Array(192*16);
+    for(let i=0;i<sig.length;i++)sig[i]=gd[i*4]*.3+gd[i*4+1]*.59+gd[i*4+2]*.11;
+    out.push({k:[mk(1.5,false),mk(1,true)],sig,bw,bh});
   }
   return out;
 }
-async function getWorker(){
-  if(tw)return tw;
-  if(!window.Tesseract)await loadScript(here("tess/tesseract.min.js"));
-  tw=await Tesseract.createWorker("jpn",1,{workerPath:here("tess/worker-wrap.js"),corePath:here("tess"),langPath:here("tess"),
-    gzip:true,cacheMethod:"none",workerBlobURL:false});
-  await tw.setParameters({tessedit_pageseg_mode:"7",preserve_interword_spaces:"1",user_defined_dpi:"300"});
-  return tw;
+// 読み取りエンジンとPDF.jsは一度だけ読み込む(ボタンを押した時点で先に始める)
+function getWorker(){
+  if(!twP)twP=(async()=>{
+    if(!window.Tesseract)await loadScript(here("tess/tesseract.min.js"));
+    const w=await Tesseract.createWorker("jpn",1,{workerPath:here("tess/worker-wrap.js"),corePath:here("tess"),langPath:here("tess"),
+      gzip:true,cacheMethod:"none",workerBlobURL:false});
+    await w.setParameters({tessedit_pageseg_mode:"7",preserve_interword_spaces:"1",user_defined_dpi:"300"});
+    return w;
+  })().catch(e=>{twP=null;throw e});
+  return twP;
+}
+function loadPdf(){
+  const V="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+  if(!pdfP)pdfP=(async()=>{if(!window.pdfjsLib){await loadScript(V+"pdf.min.js");await loadScript(V+"pdf.worker.min.js")}})().catch(e=>{pdfP=null;throw e});
+  return pdfP;
+}
+const warm=()=>{getWorker().catch(()=>{});loadPdf().catch(()=>{})};
+$("imbtn").addEventListener("pointerdown",warm);
+$("imfile").addEventListener("click",warm);
+// 直前の欄とほぼ同じ画像なら同じカードとみなす(列を24区画に分け、最も違う区画で判定)
+const SAME=12;
+function sameImg(a,b){
+  if(!a||!b||Math.abs(a.bw-b.bw)>6||Math.abs(a.bh-b.bh)>4)return Infinity;
+  let worst=0;
+  for(let blk=0;blk<24;blk++){let s=0;
+    for(let y=0;y<16;y++)for(let x=blk*8;x<blk*8+8;x++){const i=y*192+x;s+=Math.abs(a.sig[i]-b.sig[i])}
+    worst=Math.max(worst,s/128)}
+  return worst;
 }
 const clean=t=>t.replace(/[|｜]+/g,"").replace(/\s+/g," ").trim();
 const key=t=>t.replace(/[\s・･]/g,"");
@@ -449,15 +475,17 @@ $("imfile").addEventListener("change",async e=>{
     const cs=cells(await fileToCanvas(f));
     stat("文字認識の準備をしています(初回は数秒かかります)…");
     const w=await getWorker(),lines=[];
-    let done=0;
+    let done=0,pv=null,pr=null;window.__ocrDiffs=[];
     for(const v of cs){
       stat(`読み取り中… ${++done}/40`);
       if(!v){lines.push(null);continue}
+      const d=sameImg(pv,v);window.__ocrDiffs.push(Math.round(d*10)/10);
+      if(pr&&d<SAME){lines.push(pr);pv=v;continue}
       let best=null;
-      for(const k of v){const {data}=await w.recognize(k);
+      for(const k of v.k){const {data}=await w.recognize(k);
         if(!best||data.confidence>best.c)best={t:clean(data.text),c:data.confidence};
         if(data.confidence>=80)break}
-      lines.push(best);
+      lines.push(best);pv=v;pr=best;
     }
     // 「〃」は直前の欄と同じ。名前が完全一致するものをまとめ、隣の欄と似ているものは確認候補にする
     draft=[];let prev=null;
@@ -496,6 +524,9 @@ const dok=()=>{
   document.querySelector(".hero").scrollIntoView({behavior:"smooth"});
 };
 document.querySelectorAll(".dok").forEach(b=>b.addEventListener("click",dok));
+
+// 2回目以降の読み込みを速くする(GitHub Pagesなど、使える環境でだけ有効)
+try{if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))navigator.serviceWorker.register("sw.js").catch(()=>{})}catch(e){}
 }
 </script>
 </body>
