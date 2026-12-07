@@ -118,6 +118,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ice);outline-of
 .file input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:16px}
 .file.busy{opacity:.5;pointer-events:none}
 .dlg{border:2px solid var(--red);border-radius:12px;padding:14px 10px;margin-bottom:24px;background:light-dark(#fff,#1a0f10)}
+.alert{margin:8px 0;padding:10px 12px;border-radius:10px;border:2px solid #d4261d;background:light-dark(#fdeceb,#3a1412);font-size:14px;line-height:1.55}
+.alert b{display:block}
 .dlg h3{margin:0 0 4px;font-size:20px;font-weight:900}
 .dlg .deck{margin-top:10px}
 .dlg .bar{margin-top:10px}
@@ -136,6 +138,7 @@ dialog.ed .foot .sp{flex:1}
     <div class="dlg" id="dlg" hidden>
       <h3>読み取り結果を確認</h3>
       <p class="tag" id="dsum"></p>
+      <div class="alert" id="dnexw" role="alert" hidden><b>《ボルメテウス・ホワイト・ドラゴン・ネクサス》がリストにありません。</b>ネクサスが入っていないデッキか、名前を読み間違えている可能性があります。読み間違いなら、該当するカードをタップして名前を直してください。</div>
       <div class="bar"><button class="btn pri dok">このリストを反映</button><button class="btn dno">キャンセル</button></div>
       <p class="tag">カードをタップすると修正できます。黄色は読み取りに自信がないカード、「似た名前」は直前のカードと同じかもしれないカードです。</p>
       <label class="chk"><input type="checkbox" id="dnex" checked>場に出したネクサス1枚を除く</label>
@@ -505,8 +508,11 @@ $("imfile").addEventListener("change",async e=>{
   }finally{btn.classList.remove("busy")}
 });
 function openDlg(){$("dlg").hidden=false;renderDraft();$("dlg").scrollIntoView({behavior:"smooth",block:"start"})}
+const NEXUS="ボルメテウス・ホワイト・ドラゴン・ネクサス";
+const isNexus=r=>key(r.name).includes("ネクサス")||sim(r.name,NEXUS)>=.75;
 function renderDraft(){
   const tot=draft.reduce((s,r)=>s+r.n,0);
+  $("dnexw").hidden=draft.some(isNexus);
   $("dsum").textContent=`${draft.length}種・合計${tot}枚`+(tot!==40?"(40枚ではありません。抜けや重複がないか確認してください)":"");
   $("ddeck").innerHTML=draft.map(tile).join("")+addTile;
 }
@@ -517,7 +523,7 @@ document.querySelectorAll(".dno").forEach(b=>b.addEventListener("click",dno));
 const dok=()=>{
   let list=draft.map(r=>({name:r.name,n:r.n,twin:r.twin,tgt:r.tgt}));
   if($("dnex").checked){
-    const x=list.find(r=>r.name.includes("ネクサス")&&r.name.includes("ボルメテウス"));
+    const x=list.find(isNexus);
     if(x)x.n-=1;list=list.filter(r=>r.n>0);
   }
   rows=list;$("dlg").hidden=true;draft=[];renderRows();update();
