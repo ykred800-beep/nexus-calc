@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ネクサス計算機</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 対戦前に手早く使う、締まった計算ツール
+   IDEA: 山札の上4枚が墓地に落ちる瞬間。4枚は光・水・闇・火の4文明
+   PICTURE: 4文明色のカード4枚と、その上に大きく出る成功率
+   COLOUR and TYPE: 深紅の地に白、氷青のアクセント/Zen Kaku Gothic New
+   LAYOUT: 上に結果と4枚、下にデッキリスト編集、最後に能力テキストと計算ルール */
+:root{color-scheme:light dark;--bg:light-dark(#fbf8f6,#140b0c);--ink:light-dark(#1d1213,#f4ecea);--mut:light-dark(#6d5a5b,#b9a6a5);--line:light-dark(#e6dcda,#3a2627);--red:#9b1218;--deep:light-dark(#7d0e13,#4a080b);--ice:#cfe8ff;--card:light-dark(#fff,#1f1213)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1100px;margin:0 auto}
+h1,h2{font-weight:900;line-height:1.1;text-wrap:balance;margin:0}
+button,input{font:inherit}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ice);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--deep);color:#fff}
+.hero h1{font-size:clamp(26px,5vw,44px)}
+.hero .sub{color:#f1d6d6;margin:.4em 0 0;font-size:15px}
+.stage{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center;margin-top:24px}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;max-width:440px}
+.c{aspect-ratio:63/88;border-radius:10px;position:relative;box-shadow:0 10px 0 -4px rgba(0,0,0,.25),0 14px 24px rgba(0,0,0,.35);border:2px solid rgba(255,255,255,.75);overflow:hidden;transform:translateY(var(--y,0)) rotate(var(--r,0deg));transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.c::before{content:"";position:absolute;inset:8% 10%;border-radius:50%;border:2px solid rgba(255,255,255,.55)}
+.c::after{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(255,255,255,.45),transparent 45%)}
+.c span{position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:13px;font-weight:700;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.c.l{background:#d9b520}.c.w{background:#1f6fd1}.c.d{background:#2b2230}.c.f{background:#d4261d}
+.c.dup{filter:grayscale(.85) brightness(.75)}
+.res .big{font-size:clamp(56px,13vw,104px);font-weight:900;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.res .lab{font-size:15px;color:#f1d6d6}
+.res .row2{display:flex;gap:24px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid rgba(255,255,255,.3)}
+.res .row2 b{display:block;font-size:28px;font-weight:900;font-variant-numeric:tabular-nums}
+.res .row2 div{font-size:13px;color:#f1d6d6}
+.imh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:20px}
+.imh .btn{background:#fff;color:var(--red);border-color:#fff}
+.imnote{font-size:13px;color:#f1d6d6}
+.stat{flex-basis:100%;font-size:14px;color:#fff}.stat:empty{display:none}
+.stat.err{color:#ffd2cc;font-weight:700}
+.warn{margin-top:12px;background:rgba(0,0,0,.25);border-radius:8px;padding:8px 12px;font-size:14px}
+@media(max-width:600px){.stage{grid-template-columns:minmax(0,1fr)}.cards{max-width:none}}
+</style>
+<header class="band hero">
+  <div class="wrap">
+    <h1>ネクサス計算機</h1>
+    <p class="sub">《ボルメテウス・ホワイト・ドラゴン・ネクサス》は登場時に山札の上4枚を墓地へ。4枚がすべて異なる名前になる確率を、山札の内容から正確に計算します。</p>
+    <div class="stage">
+      <div class="cards" id="cards" aria-hidden="true">
+        <div class="c l" style="--r:-6deg"><span>光</span></div>
+        <div class="c w" style="--r:-2deg;--y:-8px"><span>水</span></div>
+        <div class="c d" style="--r:2deg;--y:-8px"><span>闇</span></div>
+        <div class="c f" style="--r:6deg"><span>火</span></div>
+      </div>
+      <div class="res" aria-live="polite">
+        <div class="lab">名前がすべて異なる確率</div>
+        <div class="big" id="pOk">–</div>
+        <div class="row2">
+          <div><b id="pFail">–</b>被りで失敗(回収のみ)</div>
+          <div><b id="nDeck">–</b>計算対象の枚数</div>
+        </div>
+        <div class="warn" id="warn" hidden></div>
+        <div class="imh">
+          <label class="btn file" id="imbtn">デッキシートから読み込む<input type="file" id="imfile" accept="application/pdf,.pdf,image/*"></label>
+          <span class="imnote">公式アプリの「デッキシート」PDFに対応(端末内で読み取り)</span>
+          <div class="stat" id="imstat" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<style>
+.ed h2{font-size:clamp(22px,3.4vw,30px)}
+.hint{color:var(--mut);font-size:14px;margin:.4em 0 1em;max-width:70ch}
+.deck{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#ddeck{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(min-width:700px){.deck,#ddeck{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}}
+.cd{position:relative;height:108px;border-radius:8px;border:2px solid var(--line);background:var(--card);color:var(--ink);overflow:hidden;
+ padding:7px 6px 5px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;font:inherit;box-shadow:0 2px 0 var(--line);transition:transform .15s}
+.cd:hover{transform:translateY(-2px)}
+.cd .nm{font-size:12px;font-weight:700;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere;flex:none}
+.cd.twin .nm{-webkit-line-clamp:2;font-size:11px}
+.cd .sep{border-top:2px dashed var(--line);flex:none}
+.cd .ft{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;gap:4px}
+.cd .tp{white-space:nowrap;font-size:10px;color:var(--mut);font-weight:700;line-height:1.2}
+.cd .lk{font-size:10px;font-weight:700;color:#9a6a00;line-height:1.2}
+.cd .n{font-weight:900;font-size:19px;line-height:1;color:var(--red);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cd .n small{font-size:12px;margin-right:1px}
+:root[data-theme=dark] .cd .n{color:#ff8a80}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .cd .n{color:#ff8a80}}
+.cd.unsure{border-color:#e0a100;background:light-dark(#fff7dc,#2d2410)}
+.cd.add{border-style:dashed;box-shadow:none;align-items:center;justify-content:center;color:var(--mut);font-weight:700;font-size:12px;text-align:center}
+.cd.add b{font-size:26px;line-height:1;color:var(--red)}
+.num{display:flex;align-items:center;gap:6px}
+.num b{min-width:2.4ch;text-align:center;font-size:24px;font-weight:900;font-variant-numeric:tabular-nums}
+.sq{width:48px;height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:22px;cursor:pointer}
+.chk{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-size:15px;white-space:nowrap}
+.chk input{width:22px;height:22px;flex:none;accent-color:var(--red)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;align-items:center}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-weight:700}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff}
+.btn.warnb{color:#c0261d}
+.bar input[type=number]{width:64px;font-size:16px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.tag{font-size:12px;color:var(--mut)}
+.file{display:inline-flex;align-items:center;position:relative;overflow:hidden}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:16px}
+.file.busy{opacity:.5;pointer-events:none}
+.dlg{border:2px solid var(--red);border-radius:12px;padding:14px 10px;margin-bottom:24px;background:light-dark(#fff,#1a0f10)}
+.dlg h3{margin:0 0 4px;font-size:20px;font-weight:900}
+.dlg .deck{margin-top:10px}
+.dlg .bar{margin-top:10px}
+dialog.ed{margin:max(16px,5vh) auto auto;max-height:calc(100dvh - 32px);overflow:auto;border:0;border-radius:16px;padding:20px;width:min(440px,92vw);background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.4)}
+dialog.ed::backdrop{background:rgba(20,8,9,.55)}
+dialog.ed h3{margin:0 0 14px;font-size:20px;font-weight:900}
+dialog.ed label.f{display:block;font-size:13px;color:var(--mut);font-weight:700;margin:0 0 4px}
+dialog.ed input[type=text]{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+dialog.ed .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:16px}
+dialog.ed .foot{display:flex;gap:8px;margin-top:20px}
+dialog.ed .foot .sp{flex:1}
+.like{display:block;width:100%;margin-top:14px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid #e0a100;background:light-dark(#fff7dc,#2d2410);color:var(--ink);font-size:14px;text-align:left;cursor:pointer}
+</style>
+<section class="band ed">
+  <div class="wrap">
+    <div class="dlg" id="dlg" hidden>
+      <h3>読み取り結果を確認</h3>
+      <p class="tag" id="dsum"></p>
+      <div class="bar"><button class="btn pri dok">このリストを反映</button><button class="btn dno">キャンセル</button></div>
+      <p class="tag">カードをタップすると修正できます。黄色は読み取りに自信がないカード、「似た名前」は直前のカードと同じかもしれないカードです。</p>
+      <label class="chk"><input type="checkbox" id="dnex" checked>場に出したネクサス1枚を除く</label>
+      <div class="deck" id="ddeck"></div>
+      <div class="bar"><button class="btn pri dok">このリストを反映</button><button class="btn dno">キャンセル</button></div>
+    </div>
+    <h2>山札に残っている(見えていない)カード</h2>
+    <p class="hint">場のネクサス自身や、手札・マナなど自分から見えているカードは除いて入力します。シールドは見えていないので含めてOKです(シャッフルされた山札の上4枚は、見えていないカード全体から無作為に4枚選ぶのと同じ確率になります)。</p>
+    <p class="tag">初期表示は構築済みデッキ「ボルメテウスの書」から、場に出したネクサス1枚を除いた39枚です。カードをタップすると編集できます。</p>
+    <div class="deck" id="deck"></div>
+    <div class="bar">
+      <span>まとめて追加:</span>
+      <input type="number" id="qn" value="4" min="1" max="4" inputmode="numeric" aria-label="積み枚数">枚積み×
+      <input type="number" id="qm" value="1" min="1" max="40" inputmode="numeric" aria-label="種類数">種
+      <button class="btn" id="qadd">追加</button>
+      <button class="btn" id="hl">ハイランダー40枚</button>
+      <button class="btn" id="sample">サンプルに戻す</button>
+      <button class="btn" id="clear">全消去</button>
+    </div>
+  </div>
+</section>
+
+<dialog class="ed" id="ed" aria-labelledby="edh">
+  <h3 id="edh">カードを編集</h3>
+  <label class="f" for="ename">カード名</label>
+  <input type="text" id="ename" placeholder="カード名(ツインパクトは「上/下」)" autocomplete="off">
+  <div class="row">
+    <div class="num"><button class="sq" type="button" id="eminus" aria-label="減らす">−</button><b id="en">1</b><button class="sq" type="button" id="eplus" aria-label="増やす">＋</button><span>枚</span></div>
+    <label class="chk"><input type="checkbox" id="etw">ツインパクト</label>
+  </div>
+  <button class="like" type="button" id="emerge" hidden></button>
+  <div class="foot">
+    <button class="btn warnb" type="button" id="edel">削除</button><span class="sp"></span>
+    <button class="btn" type="button" id="ecancel">キャンセル</button><button class="btn pri" type="button" id="esave">保存</button>
+  </div>
+</dialog>
+
+<style>
+.tips{border-top:1px solid var(--line)}
+.tips h2{font-size:clamp(20px,3vw,26px);margin-bottom:4px}
+.tips .hint{margin:0 0 12px;color:var(--mut);font-size:14px}
+.imp{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.imp li{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.imp .nm{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;line-height:1.35;font-weight:700}
+.imp .ct{flex:none;color:var(--mut);font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.imp .rt{flex:none;width:4.2em;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px;color:var(--mut)}
+.imp .rt b{font-size:17px}
+.imp li.empty{display:block}
+.imp .rt b{font-weight:900;color:var(--red)}
+:root[data-theme=dark] .imp .rt b{color:#ff8a80}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .imp .rt b{color:#ff8a80}}
+.empty{color:var(--mut)}
+</style>
+<section class="band tips">
+  <div class="wrap">
+    <h2>1枚を別のカード(1枚積み)に入れ替えると</h2>
+    <p class="hint" id="impbase"></p>
+    <ul class="imp" id="imp"></ul>
+  </div>
+</section>
+
+<style>
+.ref{background:light-dark(#f1ebe9,#1b1011)}
+.ref h2{font-size:clamp(20px,3vw,26px);margin-bottom:12px}
+.ref ul{padding-left:1.2em;margin:0;font-size:15px;max-width:70ch}
+.ref li{margin-bottom:.5em}
+</style>
+<section class="band ref">
+  <div class="wrap">
+    <h2>計算のルール</h2>
+    <ul>
+      <li>通常カード:同じカードが2枚以上落ちたら失敗。</li>
+      <li>ツインパクト:上下を別の名前として扱えるので、同じカードが3枚以上落ちたときだけ失敗。</li>
+      <li>デッキシートは端末の中で文字認識します(データは外部に送られません)。読み間違いがありうるので、反映前に確認してください。</li>
+      <li>別のカード同士で名前が重なるケース(ツインパクトの片面と単体カードが同名など)は考慮していません。</li>
+    </ul>
+  </div>
+</section>
+
+<style>
+.foot{padding:20px max(5vw,16px) calc(24px + env(safe-area-inset-bottom));border-top:1px solid var(--line);color:var(--mut);font-size:12px;line-height:1.7}
+.foot p{max-width:1100px;margin:0 auto}
+</style>
+<footer class="foot">
+  <p>「ネクサス計算機」は個人制作の非公式確率計算ツールです。<br>
+  デュエル・マスターズのカードに関する著作権・商標権は各権利者に帰属します。<br>
+  TM and © Wizards of the Coast / Shogakukan / WHC / ShoPro. © TOMY</p>
+</footer>
+
+<script>
+{
+let draft=[];
+// 構築済みデッキ「ボルメテウスの書」(DM26-BD1)から、場に出したネクサス1枚を除いた39枚
+const SAMPLE=[
+ ["西虎の炎 ボルメテウス・イエロー/ボルメテウス・スパーク", 2, 1, 1],
+ ["黙示賢者ソルハバキ", 1, 0, 1],
+ ["ドラゴンズ・サイン", 1, 0, 1],
+ ["東龍の炎 ボルメテウス・ブルー/ボルメテウス・ブレイン", 2, 1, 1],
+ ["洗打の妖精", 1, 0, 1],
+ ["吸収の炎 ボルメテウス・ドーン", 1, 0, 1],
+ ["飛翔龍 5000VT", 1, 0, 1],
+ ["ボン・キゴマイム/♪やせ蛙 ラッキーナンバー ここにあり", 1, 1, 1],
+ ["同期の妖精/ド浮きの動悸", 1, 1, 1],
+ ["終止の時計 ザ・ミュート", 1, 0, 1],
+ ["北武の炎 ボルメテウス・ブラック/ボルメテウス・ソウル", 2, 1, 1],
+ ["アーテル・ゴルギーニ", 1, 0, 1],
+ ["忍蛇の聖沌 c0br4", 1, 0, 1],
+ ["南雀の炎 ボルメテウス・レッド/ボルメテウス・スクラッパー", 2, 1, 1],
+ ["ボルメテウス・ホワイト・ドラゴン/ボルメテウス・レジェンド・フレア", 1, 1, 1],
+ ["赤い稲妻 テスタ・ロッサ", 1, 0, 1],
+ ["記憶の炎 ボルメテウス・エナジー/魂と怒りの盾", 1, 1, 1],
+ ["音卿の精霊龍 ラフルル・ラブ/「未来から来る、だからミラクル」", 1, 1, 1],
+ ["転生の炎 ボルメテウス・ストライク/ボルメテウス・チャージャー", 1, 1, 1],
+ ["天使と悪魔の墳墓", 1, 0, 1],
+ ["修羅の死神フミシュナ/「この先は修羅の道ぞ」", 1, 1, 1],
+ ["ブレイン・スラッシュ", 1, 0, 1],
+ ["冥土人形ヴァミリア・バレル", 1, 0, 1],
+ ["英知と追撃の宝剣", 1, 0, 1],
+ ["希望と勝利の伝説", 1, 0, 1],
+ ["真気楼と誠偽感の決断", 1, 0, 1],
+ ["～邪眼帝 PARTⅡ～", 1, 0, 1],
+ ["青寂の精霊龍 カーネル/サイレント・ジェラシー", 1, 1, 1],
+ ["龍風混成 ザーディクリカ", 1, 0, 1],
+ ["S・S・S", 1, 0, 1],
+ ["漢気の2号 ボスカツ", 1, 0, 1],
+ ["ハンプティ・ルピア", 1, 0, 1],
+ ["灰燼と天門の儀式", 1, 0, 1],
+ ["ネオ・ボルメテウス・ホワイト・ドラゴン", 1, 0, 1],
+ ["ボルメテウス・ホワイト・ドラゴン・ネクサス", 1, 0, 1]
+];
+const KEY="nexus-calc-ocr-v1";
+let rows=[];
+const toObj=a=>({name:a[0],n:a[1],twin:!!a[2],tgt:!!a[3]});
+try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(Array.isArray(s))rows=s}catch(e){}
+if(!rows.length)rows=SAMPLE.map(toObj);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(rows))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const C=(n,k)=>{if(k<0||k>n)return 0;let r=1;for(let i=0;i<k;i++)r=r*(n-i)/(i+1);return r};
+
+function calc(list){
+  const N=list.reduce((s,r)=>s+r.n,0);
+  if(N<4)return {N,ok:NaN,exec:NaN};
+  // f[k][t]: k枚を引く組合せ数、t=踏み倒し対象を含むか
+  let f=[[1,0],[0,0],[0,0],[0,0],[0,0]];
+  for(const r of list){
+    if(r.n<=0)continue;
+    const cap=Math.min(r.n,r.twin?2:1);
+    const g=[[0,0],[0,0],[0,0],[0,0],[0,0]];
+    for(let k=0;k<=4;k++)for(let t=0;t<2;t++){
+      const v=f[k][t];if(!v)continue;
+      for(let j=0;j<=cap&&k+j<=4;j++){
+        const t2=(t||(j>0&&r.tgt))?1:0;
+        g[k+j][t2]+=v*C(r.n,j);
+      }
+    }
+    f=g;
+  }
+  const tot=C(N,4);
+  return {N,ok:(f[4][0]+f[4][1])/tot,exec:f[4][1]/tot};
+}
+const pct=x=>isNaN(x)?"–":(x*100).toFixed(1)+"%";
+
+const $=id=>document.getElementById(id);
+const tile=(r,i)=>{
+  const parts=r.twin?String(r.name||"").split(/[\/／]/):[r.name];
+  const top=parts[0]||"(名前なし)",bot=r.twin?parts.slice(1).join("/"):"";
+  const lk=r.like&&draft.includes(r.like);
+  return `<button class="cd${r.twin?" twin":""}${r.unsure?" unsure":""}" data-i="${i}" aria-label="${esc(r.name||"名前なし")}、${r.n}枚${r.twin?"、ツインパクト":""}。タップで編集">
+    <span class="nm">${esc(top)}</span>
+    ${r.twin?`<span class="sep"></span><span class="nm">${esc(bot)}</span>`:""}
+    <span class="ft"><span>${lk?`<span class="lk">似た名前</span>`:r.twin?`<span class="tp">ツイン</span>`:""}</span><span class="n"><small>×</small>${r.n}</span></span>
+  </button>`};
+const addTile=`<button class="cd add" data-i="-1"><b>＋</b>カードを追加</button>`;
+function renderRows(){$("deck").innerHTML=rows.map(tile).join("")+addTile}
+
+// 編集ポップアップ
+let edCtx=null;
+function openEdit(get,i,after){
+  const list=get(),r=i>=0?list[i]:{name:"",n:1,twin:false,tgt:true};
+  edCtx={get,i,after,n:r.n,like:r.like};
+  $("edh").textContent=i>=0?"カードを編集":"カードを追加";
+  $("ename").value=r.name;$("en").textContent=r.n;$("etw").checked=!!r.twin;
+  $("edel").hidden=i<0;
+  const m=$("emerge"),lk=r.like&&list.includes(r.like);
+  m.hidden=!lk;if(lk)m.textContent=`直前の「${r.like.name}」と同じカードならまとめる`;
+  const d=$("ed");
+  if(d.showModal)d.showModal();else d.setAttribute("open","");
+  if(i<0)setTimeout(()=>$("ename").focus(),50);
+}
+const closeEdit=()=>{const d=$("ed");if(d.close)d.close();else d.removeAttribute("open");edCtx=null};
+$("ename").addEventListener("input",e=>{if(/[\/／]/.test(e.target.value))$("etw").checked=true});
+$("eminus").addEventListener("click",()=>{edCtx.n=Math.max(1,edCtx.n-1);$("en").textContent=edCtx.n});
+$("eplus").addEventListener("click",()=>{edCtx.n=Math.min(40,edCtx.n+1);$("en").textContent=edCtx.n});
+$("ecancel").addEventListener("click",closeEdit);
+$("ed").addEventListener("click",e=>{if(e.target===$("ed"))closeEdit()});
+$("ed").addEventListener("close",()=>{edCtx=null});
+$("esave").addEventListener("click",()=>{
+  const c=edCtx,list=c.get(),v={name:$("ename").value.trim(),n:c.n,twin:$("etw").checked};
+  if(c.i>=0)Object.assign(list[c.i],v);else list.push({...v,tgt:true});
+  const after=c.after;closeEdit();after();
+});
+$("edel").addEventListener("click",()=>{const c=edCtx;c.get().splice(c.i,1);const after=c.after;closeEdit();after()});
+$("emerge").addEventListener("click",()=>{const c=edCtx,list=c.get(),r=list[c.i];r.like.n+=c.n;list.splice(c.i,1);const after=c.after;closeEdit();after()});
+$("deck").addEventListener("click",e=>{const b=e.target.closest(".cd");if(!b)return;
+  openEdit(()=>rows,+b.dataset.i,()=>{renderRows();update()})});
+function update(){
+  const r=calc(rows);
+  $("pOk").textContent=pct(r.ok);
+  $("pFail").textContent=isNaN(r.ok)?"–":pct(1-r.ok);
+  $("nDeck").textContent=r.N+"枚";
+  const w=$("warn");
+  if(r.N<4){w.hidden=false;w.textContent="山札が4枚未満のため計算できません。"}
+  else w.hidden=true;
+  // 4枚のカードの見た目:失敗率に応じて被りカードを灰色に
+  const cs=[...$("cards").children];
+  const fails=isNaN(r.ok)?0:Math.round((1-r.ok)*4);
+  cs.forEach((c,i)=>c.classList.toggle("dup",i>=4-fails));
+  // 入れ替え効果
+  const base=r.ok,cand=[];
+  if(!isNaN(base))rows.forEach((x,i)=>{
+    if(x.n<(x.twin?3:2))return;
+    const alt=rows.map((y,j)=>j===i?{...y,n:y.n-1}:y).concat([{name:"",n:1,twin:false,tgt:x.tgt}]);
+    cand.push({name:x.name||"(名前なし)",n:x.n,d:calc(alt).ok-base});
+  });
+  cand.sort((a,b)=>b.d-a.d);
+  $("impbase").textContent=isNaN(base)?"":`右の数字は入れ替えたあとの成功率です(いまは${pct(base)})。`;
+  $("imp").innerHTML=cand.length?cand.slice(0,5).map(c=>`<li><span class="nm" title="${esc(c.name)}">${esc(c.name)}</span><span class="ct">${c.n}→${c.n-1}枚</span><span class="rt"><b>${pct(base+c.d)}</b></span></li>`).join("")
+    :`<li class="empty">被りの原因になるカードはありません(すべて成功します)。</li>`;
+  save();
+}
+
+$("qadd").addEventListener("click",()=>{
+  const n=Math.min(Math.max(parseInt($("qn").value)||1,1),40),m=Math.min(Math.max(parseInt($("qm").value)||1,1),40);
+  for(let i=0;i<m;i++)rows.push({name:`${n}枚積み${rows.length+1}`,n,twin:false,tgt:true});
+  renderRows();update();
+});
+$("hl").addEventListener("click",()=>{rows=Array.from({length:40},(_,i)=>({name:"1枚積み"+(i+1),n:1,twin:false,tgt:true}));renderRows();update()});
+$("sample").addEventListener("click",()=>{rows=SAMPLE.map(toObj);renderRows();update()});
+$("clear").addEventListener("click",()=>{rows=[];renderRows();update()});
+renderRows();update();
+
+/* ---- デッキシート読み込み(ブラウザ内の文字認識) ---- */
+let tw=null;
+const stat=(t,err)=>{const s=$("imstat");s.textContent=t;s.classList.toggle("err",!!err)};
+const here=p=>new URL(p,document.baseURI).href;
+const loadScript=src=>new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("load"));document.head.appendChild(s)});
+
+// 公式デッキシートの欄の位置(1654×2339基準)
+const L={W:1654,H:2339,y0:355,y1:1928,cols:[[75,822],[886,1634]]};
+async function fileToCanvas(f){
+  const cv=document.createElement("canvas"),cx=cv.getContext("2d",{willReadFrequently:true});
+  if(f.type==="application/pdf"||/\.pdf$/i.test(f.name)){
+    const V="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+    if(!window.pdfjsLib){await loadScript(V+"pdf.min.js");await loadScript(V+"pdf.worker.min.js")}
+    const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
+    const p=await pdf.getPage(1),v0=p.getViewport({scale:1}),v=p.getViewport({scale:L.W/v0.width});
+    cv.width=Math.round(v.width);cv.height=Math.round(v.height);
+    cx.fillStyle="#fff";cx.fillRect(0,0,cv.width,cv.height);
+    await p.render({canvasContext:cx,viewport:v}).promise;
+  }else if(/^image\//.test(f.type)){
+    const bm=await createImageBitmap(f),sc=L.W/bm.width;
+    cv.width=L.W;cv.height=Math.round(bm.height*sc);cx.drawImage(bm,0,0,cv.width,cv.height);
+  }else throw new Error("type");
+  return cv;
+}
+function cells(src){
+  const cx=src.getContext("2d",{willReadFrequently:true}),sx=src.width/L.W,sy=src.height/L.H,rh=(L.y1-L.y0)/20,out=[];
+  for(let n=0;n<40;n++){
+    const c=n<20?0:1,r=n%20;
+    const left=Math.round((L.cols[c][0]+7)*sx),top=Math.round((L.y0+r*rh+7)*sy);
+    const w=Math.round((L.cols[c][1]-L.cols[c][0]-16)*sx),h=Math.round((rh-14)*sy);
+    const d=cx.getImageData(left,top,w,h).data;
+    let x0=1e9,x1=-1,y0=1e9,y1=-1;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;if(d[i]*.3+d[i+1]*.59+d[i+2]*.11<130){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
+    if(x1<0){out.push(null);continue}
+    x0=Math.max(0,x0-4);y0=Math.max(0,y0-4);x1=Math.min(w-1,x1+4);y1=Math.min(h-1,y1+4);
+    const bw=x1-x0+1,bh=y1-y0+1;
+    const mk=(s,bin)=>{const k=document.createElement("canvas");k.width=Math.round(bw*s)+32;k.height=Math.round(bh*s)+32;
+      const kx=k.getContext("2d",{willReadFrequently:true});kx.fillStyle="#fff";kx.fillRect(0,0,k.width,k.height);
+      kx.drawImage(src,left+x0,top+y0,bw,bh,16,16,Math.round(bw*s),Math.round(bh*s));
+      if(bin){const im=kx.getImageData(0,0,k.width,k.height),p=im.data;
+        for(let i=0;i<p.length;i+=4){const v=p[i]*.3+p[i+1]*.59+p[i+2]*.11<150?0:255;p[i]=p[i+1]=p[i+2]=v}
+        kx.putImageData(im,0,0)}
+      return k};
+    out.push([mk(1.5,false),mk(1,true)]);
+  }
+  return out;
+}
+async function getWorker(){
+  if(tw)return tw;
+  if(!window.Tesseract)await loadScript(here("tess/tesseract.min.js"));
+  tw=await Tesseract.createWorker("jpn",1,{workerPath:here("tess/worker-wrap.js"),corePath:here("tess"),langPath:here("tess"),
+    gzip:true,cacheMethod:"none",workerBlobURL:false});
+  await tw.setParameters({tessedit_pageseg_mode:"7",preserve_interword_spaces:"1",user_defined_dpi:"300"});
+  return tw;
+}
+const clean=t=>t.replace(/[|｜]+/g,"").replace(/\s+/g," ").trim();
+const key=t=>t.replace(/[\s・･]/g,"");
+const isDitto=t=>/^[〃″"”'’ヾゝ々ノ\s]{1,3}$/.test(t)||key(t).length<=1;
+function sim(a,b){a=key(a);b=key(b);const m=a.length,n=b.length;if(!m||!n)return 0;
+  let p=Array.from({length:n+1},(_,j)=>j);
+  for(let i=1;i<=m;i++){const q=[i];for(let j=1;j<=n;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=q}
+  return 1-p[n]/Math.max(m,n)}
+
+$("imfile").addEventListener("change",async e=>{
+  const f=e.target.files[0];e.target.value="";
+  if(!f)return;
+  const btn=$("imbtn");btn.classList.add("busy");
+  try{
+    stat("デッキシートを準備しています…");
+    const cs=cells(await fileToCanvas(f));
+    stat("文字認識の準備をしています(初回は数秒かかります)…");
+    const w=await getWorker(),lines=[];
+    let done=0;
+    for(const v of cs){
+      stat(`読み取り中… ${++done}/40`);
+      if(!v){lines.push(null);continue}
+      let best=null;
+      for(const k of v){const {data}=await w.recognize(k);
+        if(!best||data.confidence>best.c)best={t:clean(data.text),c:data.confidence};
+        if(data.confidence>=80)break}
+      lines.push(best);
+    }
+    // 「〃」は直前の欄と同じ。名前が完全一致するものをまとめ、隣の欄と似ているものは確認候補にする
+    draft=[];let prev=null;
+    for(const L1 of lines){
+      if(!L1||!L1.t){continue}
+      if(prev&&isDitto(L1.t)){prev.n++;continue}
+      const same=draft.find(d=>key(d.name)===key(L1.t));
+      if(same){same.n++;prev=same;continue}
+      const r={name:L1.t,n:1,twin:/[\/／]/.test(L1.t),tgt:true,c:L1.c,unsure:L1.c<70,like:prev&&(L1.c<85||prev.c<85)&&sim(prev.name,L1.t)>=.6?prev:null};
+      draft.push(r);prev=r;
+    }
+    if(!draft.length)throw new Error("empty");
+    stat("");openDlg();
+  }catch(err){
+    stat(err&&err.message==="type"?"PDFか画像ファイルを選んでください。":
+      "読み取れませんでした。公式アプリから出力したデッキシートか確認して、もう一度お試しください。",true);
+  }finally{btn.classList.remove("busy")}
+});
+function openDlg(){$("dlg").hidden=false;renderDraft();$("dlg").scrollIntoView({behavior:"smooth",block:"start"})}
+function renderDraft(){
+  const tot=draft.reduce((s,r)=>s+r.n,0);
+  $("dsum").textContent=`${draft.length}種・合計${tot}枚`+(tot!==40?"(40枚ではありません。抜けや重複がないか確認してください)":"");
+  $("ddeck").innerHTML=draft.map(tile).join("")+addTile;
+}
+$("ddeck").addEventListener("click",e=>{const b=e.target.closest(".cd");if(!b)return;
+  openEdit(()=>draft,+b.dataset.i,renderDraft)});
+const dno=()=>{$("dlg").hidden=true;draft=[]};
+document.querySelectorAll(".dno").forEach(b=>b.addEventListener("click",dno));
+const dok=()=>{
+  let list=draft.map(r=>({name:r.name,n:r.n,twin:r.twin,tgt:r.tgt}));
+  if($("dnex").checked){
+    const x=list.find(r=>r.name.includes("ネクサス")&&r.name.includes("ボルメテウス"));
+    if(x)x.n-=1;list=list.filter(r=>r.n>0);
+  }
+  rows=list;$("dlg").hidden=true;draft=[];renderRows();update();
+  document.querySelector(".hero").scrollIntoView({behavior:"smooth"});
+};
+document.querySelectorAll(".dok").forEach(b=>b.addEventListener("click",dok));
+}
+</script>
+</body>
+</html>
