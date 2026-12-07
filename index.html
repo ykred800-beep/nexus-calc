@@ -30,15 +30,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ice);outline-of
 <style>
 .hero{background:var(--deep);color:#fff}
 .hero h1{font-size:clamp(26px,5vw,44px)}
-.hero .sub{color:#f1d6d6;margin:.4em 0 0;font-size:15px}
-.stage{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center;margin-top:24px}
-.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;max-width:440px}
-.c{aspect-ratio:63/88;border-radius:10px;position:relative;box-shadow:0 10px 0 -4px rgba(0,0,0,.25),0 14px 24px rgba(0,0,0,.35);border:2px solid rgba(255,255,255,.75);overflow:hidden;transform:translateY(var(--y,0)) rotate(var(--r,0deg));transition:transform .5s cubic-bezier(.2,.8,.2,1)}
-.c::before{content:"";position:absolute;inset:8% 10%;border-radius:50%;border:2px solid rgba(255,255,255,.55)}
-.c::after{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(255,255,255,.45),transparent 45%)}
-.c span{position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:13px;font-weight:700;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
-.c.l{background:#d9b520}.c.w{background:#1f6fd1}.c.d{background:#2b2230}.c.f{background:#d4261d}
-.c.dup{filter:grayscale(.85) brightness(.75)}
+.stage{margin-top:16px}
 .res .big{font-size:clamp(56px,13vw,104px);font-weight:900;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .res .lab{font-size:15px;color:#f1d6d6}
 .res .row2{display:flex;gap:24px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid rgba(255,255,255,.3)}
@@ -50,19 +42,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ice);outline-of
 .stat{flex-basis:100%;font-size:14px;color:#fff}.stat:empty{display:none}
 .stat.err{color:#ffd2cc;font-weight:700}
 .warn{margin-top:12px;background:rgba(0,0,0,.25);border-radius:8px;padding:8px 12px;font-size:14px}
-@media(max-width:600px){.stage{grid-template-columns:minmax(0,1fr)}.cards{max-width:none}}
 </style>
 <header class="band hero">
   <div class="wrap">
     <h1>ネクサス計算機</h1>
-    <p class="sub">《ボルメテウス・ホワイト・ドラゴン・ネクサス》は登場時に山札の上4枚を墓地へ。4枚がすべて異なる名前になる確率を、山札の内容から正確に計算します。</p>
     <div class="stage">
-      <div class="cards" id="cards" aria-hidden="true">
-        <div class="c l" style="--r:-6deg"><span>光</span></div>
-        <div class="c w" style="--r:-2deg;--y:-8px"><span>水</span></div>
-        <div class="c d" style="--r:2deg;--y:-8px"><span>闇</span></div>
-        <div class="c f" style="--r:6deg"><span>火</span></div>
-      </div>
       <div class="res" aria-live="polite">
         <div class="lab">名前がすべて異なる確率</div>
         <div class="big" id="pOk">–</div>
@@ -352,10 +336,6 @@ function update(){
   const w=$("warn");
   if(r.N<4){w.hidden=false;w.textContent="山札が4枚未満のため計算できません。"}
   else w.hidden=true;
-  // 4枚のカードの見た目:失敗率に応じて被りカードを灰色に
-  const cs=[...$("cards").children];
-  const fails=isNaN(r.ok)?0:Math.round((1-r.ok)*4);
-  cs.forEach((c,i)=>c.classList.toggle("dup",i>=4-fails));
   // 入れ替え効果
   const base=r.ok,cand=[];
   if(!isNaN(base))rows.forEach((x,i)=>{
