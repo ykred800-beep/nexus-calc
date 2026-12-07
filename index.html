@@ -41,6 +41,18 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ice);outline-of
 .imnote{font-size:13px;color:#f1d6d6}
 .stat{flex-basis:100%;font-size:14px;color:#fff}.stat:empty{display:none}
 .stat.err{color:#ffd2cc;font-weight:700}
+.ex{margin-top:22px;padding-top:16px;border-top:1px solid rgba(255,255,255,.3)}
+.exh{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;color:#f1d6d6;font-weight:700}
+.ex .btn.exb{min-height:40px;background:transparent;color:#fff;border-color:rgba(255,255,255,.6);font-size:14px}
+.exg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px;max-width:640px}
+.exg .cd{cursor:default;background:#fff;color:#1d1213;border-color:#fff;box-shadow:0 3px 0 rgba(0,0,0,.25)}
+.exg .cd:hover{transform:none}
+.exg .cd.dup{border-color:#ffb300;box-shadow:0 0 0 2px #ffb300,0 3px 0 rgba(0,0,0,.25)}
+.exg .cd .tg{font-size:10px;font-weight:900;line-height:1.2;color:#b35c00}
+.exg .cd .tg.ok{color:#6d5a5b}
+.exg .cd .sep{border-top-color:#e6dcda}
+.exr{margin-top:10px;font-size:15px;font-weight:700}
+.exr.ng{color:#ffd38a}
 .warn{margin-top:12px;background:rgba(0,0,0,.25);border-radius:8px;padding:8px 12px;font-size:14px}
 </style>
 <header class="band hero">
@@ -59,6 +71,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ice);outline-of
           <label class="btn file" id="imbtn">デッキシートから読み込む<input type="file" id="imfile" accept="application/pdf,.pdf,image/*"></label>
           <span class="imnote">公式アプリの「デッキシート」PDFに対応(端末内で読み取り)</span>
           <div class="stat" id="imstat" aria-live="polite"></div>
+        </div>
+        <div class="ex" id="ex">
+          <div class="exh"><span>山札の上4枚の例</span><button class="btn exb" id="exb" type="button">別の4枚を引く</button></div>
+          <div class="exg" id="exg"></div>
+          <div class="exr" id="exr" aria-live="polite"></div>
         </div>
       </div>
     </div>
@@ -328,6 +345,20 @@ $("edel").addEventListener("click",()=>{const c=edCtx;c.get().splice(c.i,1);cons
 $("emerge").addEventListener("click",()=>{const c=edCtx,list=c.get(),r=list[c.i];r.like.n+=c.n;list.splice(c.i,1);const after=c.after;closeEdit();after()});
 $("deck").addEventListener("click",e=>{const b=e.target.closest(".cd");if(!b)return;
   openEdit(()=>rows,+b.dataset.i,()=>{renderRows();update()})});
+// 計算に使ったリストから無作為に4枚引いた例
+function drawEx(){
+  const pool=[];rows.forEach((r,i)=>{for(let k=0;k<r.n;k++)pool.push(i)});
+  const ex=$("ex");ex.hidden=pool.length<4;if(pool.length<4)return;
+  for(let k=0;k<4;k++){const j=k+Math.floor(Math.random()*(pool.length-k));[pool[k],pool[j]]=[pool[j],pool[k]]}
+  const pick=pool.slice(0,4),cnt={};pick.forEach(i=>cnt[i]=(cnt[i]||0)+1);
+  const bad=new Set(Object.keys(cnt).filter(i=>cnt[i]>(rows[i].twin?2:1)).map(Number));
+  $("exg").innerHTML=pick.map(i=>{const r=rows[i],parts=r.twin?String(r.name||"").split(/[\/／]/):[r.name];
+    const tag=bad.has(i)?`<span class="tg">被り</span>`:cnt[i]>1?`<span class="tg ok">上下で別名</span>`:r.twin?`<span class="tp">ツイン</span>`:"";
+    return `<div class="cd${r.twin?" twin":""}${bad.has(i)?" dup":""}"><span class="nm">${esc(parts[0]||"(名前なし)")}</span>${r.twin?`<span class="sep"></span><span class="nm">${esc(parts.slice(1).join("/"))}</span>`:""}<span class="ft">${tag}</span></div>`}).join("");
+  const er=$("exr");er.classList.toggle("ng",bad.size>0);
+  er.textContent=bad.size?`この4枚では「${[...bad].map(i=>rows[i].name||"名前なし").join("」「")}」が被るので失敗です。`:"この4枚ならすべて異なる名前なので成功です。";
+}
+$("exb").addEventListener("click",drawEx);
 function update(){
   const r=calc(rows);
   $("pOk").textContent=pct(r.ok);
@@ -347,6 +378,7 @@ function update(){
   $("impbase").textContent=isNaN(base)?"":`右の数字は入れ替えたあとの成功率です(いまは${pct(base)})。`;
   $("imp").innerHTML=cand.length?cand.slice(0,5).map(c=>`<li><span class="nm" title="${esc(c.name)}">${esc(c.name)}</span><span class="ct">${c.n}→${c.n-1}枚</span><span class="rt"><b>${pct(base+c.d)}</b></span></li>`).join("")
     :`<li class="empty">被りの原因になるカードはありません(すべて成功します)。</li>`;
+  drawEx();
   save();
 }
 
